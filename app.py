@@ -1,0 +1,353 @@
+"""LSD & Psilocybin neuroimaging project"""
+import nibabel as nib
+from nilearn import plotting
+from zipfile import ZipFile
+from analysis import find_zip, member
+from pathlib import Path
+from io import BytesIO
+import numpy as np
+import pandas as pd
+from gzip import decompress
+from matplotlib.colors import LogNorm
+import streamlit as st
+import matplotlib.pyplot as plt
+from analysis import (assay_curves, expression, hansen_maps, paired_fc,
+                      square, pilot_network)
+
+st.set_page_config(page_title='LSD & Psilocybin neuroimaging project',layout='wide')
+plt.rcParams.update({'font.size':10,'axes.spines.top':False,'axes.spines.right':False,
+                     'figure.dpi':140,'axes.titleweight':'medium'})
+st.title('LSD & Psilocybin neuroimaging project')
+st.caption('Edgar Lopez-Garcia · George A. Miller Scholars · PSYCH 115 · UC Berkeley')
+st.sidebar.header('Data & analysis')
+root=Path(st.sidebar.text_input('Local data folder',str(Path(__file__).parent/'data'))).expanduser()
+page=st.sidebar.radio('Research sections',['Overview','Pharmacology','Transcriptomics','PET receptor map',
+                                  'Diffusion MRI','Empirical fMRI','LSD network model','Methods & limitations'])
+figure_size=st.sidebar.selectbox('Figure size',['Compact','Standard','Large'],index=0)
+
+@st.cache_data
+def load_curves(root): return assay_curves(root)
+@st.cache_data
+def load_expression(root): return expression(root)
+@st.cache_data
+def load_pet(root): return hansen_maps(root)
+@st.cache_data
+def load_fc(path): return paired_fc(path)
+@st.cache_data
+def run_model(root): return pilot_network(root,load_fc(root/'sch.mat'))
+
+def show(fig):
+    # Preserve each plot's aspect ratio rather than stretching it across the page.
+    pixels_per_inch, max_width = {
+        'Compact': (70, 650),
+        'Standard': (90, 850),
+        'Large': (110, 1100),
+    }[figure_size]
+    width = min(max_width, round(fig.get_figwidth() * pixels_per_inch))
+    try:
+        with BytesIO() as buf:
+            fig.savefig(buf, format='png', dpi=180, facecolor=fig.get_facecolor())
+            st.image(buf.getvalue(), width=width)
+    finally:
+        plt.close(fig)
+
+def download(df,name,index=False):
+    st.download_button('Export analysis CSV',df.to_csv(index=index),name,'text/csv')
+
+def matrix(ax,m,title,lim=None,cmap='RdBu_r'):
+    im=ax.imshow(m,cmap=cmap,aspect='equal',vmin=-lim if lim else None,vmax=lim if lim else None)
+    ax.set(title=title,xlabel='Region index',ylabel='Region index'); return im
+
+try:
+    if page=='Overview':
+        st.subheader('Research question')
+        st.markdown('Can differences in receptor distribution across the brain help explain changes in functional connectivity after LSD or psilocybin?')
+        st.markdown('This project combines receptor signaling data, human gene expression, and neuroimaging to investigate how LSD and psilocybin affect brain connectivity.')
+        a,b,c=st.columns(3); a.metric('Compounds','2'); b.metric('Hansen PET targets','19'); c.metric('Imaging studies','2')
+        st.markdown('**Analysis sequence:** LSD & psilocin receptor responses → descriptive transcriptomics → PET availability → structural and functional connectivity →  network-model comparison.')
+        st.info('The current network model focuses on LSD. Psilocybin functional connectivity is analyzed separately. Drug-specific receptor response weights have not yet been incorporated.')
+    elif page == 'Pharmacology':
+        st.header('Experimental receptor responses')
+
+        d = load_curves(root)
+
+        fig, axs = plt.subplots(
+            2, 3,
+            figsize=(12, 6),
+            sharex=True,
+            layout='constrained'
+        )
+
+        for ax, target in zip(axs.flat, d.target.unique()):
+            sub = d[d.target == target]
+
+            for drug, color in [
+                ('LSD', '#246B78'),
+                ('Psilocin', '#AA633C')
+            ]:
+                s = sub[sub.compound == drug]
+
+                summary = s.groupby(
+                    'log10_molar'
+                ).response.agg(['mean', 'std', 'count'])
+
+                ax.errorbar(
+                    summary.index,
+                    summary['mean'],
+                    yerr=summary['std'],
+                    marker='o',
+                    markersize=3,
+                    color=color,
+                    label=drug,
+                    capsize=2
+                )
+
+            ax.set_title(sub.assay.iloc[0])
+            ax.grid(alpha=0.15)
+
+        handles, labels = axs.flat[0].get_legend_handles_labels()
+
+        fig.legend(
+            handles, labels,
+            loc='outside upper center',
+            ncol=2,
+            frameon=False
+        )
+
+        fig.supxlabel('Log10 concentration (mol/L)')
+        fig.supylabel('Reported assay response')
+
+        show(fig)
+
+        st.caption(
+            'Jain et al. experimental measurements. '
+            'Error bars represent replicate standard deviations. '
+            'Responses are assay-specific.'
+        )
+
+        download(d, 'assay_responses.csv')
+    elif page=='Transcriptomics':
+        st.header('Receptor expression across cell types')
+        exp,xy,labels=load_expression(root)
+        genes=st.multiselect('Genes',exp.index.tolist(),default=exp.index.tolist()[:6])
+        if genes:
+            raw=exp.loc[genes]; logged=np.log1p(raw)
+            z = logged.sub(logged.mean(axis=1),axis=0).div(logged.std(axis=1).replace(0,np.nan),axis=0)
+            fig,ax=plt.subplots(figsize=(12,max(3,len(genes)*.42))); im=ax.imshow(z,cmap='RdBu_r',aspect='auto',vmin=-3,vmax=3)
+            ax.set_yticks(range(len(genes)),genes); ax.set(xlabel='Cell clusters, grouped by broad cell class'); fig.colorbar(im,ax=ax,label='Within-gene z-score of log1p expression'); fig.tight_layout();show(fig)
+        gene=st.selectbox('Cell type t-SNE map',exp.index.tolist()); mapped=xy.cluster_label.map(exp.loc[gene]); ok=mapped.notna()
+        fig,ax=plt.subplots(figsize=(8,5)); im=ax.scatter(xy.loc[ok,'tsne_1'],xy.loc[ok,'tsne_2'],c=np.log1p(mapped[ok]),s=2,cmap='viridis',rasterized=True); fig.colorbar(im,ax=ax,label='log1p cluster trimmed mean'); ax.set(xlabel='t-SNE 1',ylabel='t-SNE 2'); fig.tight_layout();show(fig)
+        st.caption('Each point represents a nucleus, colored by the expression level of its cell type cluster.')
+        download(exp,'cluster_expression.csv',True)
+    elif page=='PET receptor map':
+        st.header('Receptor distribution across brain')
+        pet=load_pet(root); z=(pet-pet.mean())/pet.std(ddof=0)
+        fig,ax=plt.subplots(figsize=(11,5)); im=ax.imshow(z.T,cmap='RdBu_r',aspect='auto',vmin=-3,vmax=3); ax.set_yticks(range(len(pet.columns)),pet.columns); ax.set(xlabel='Hansen Schaefer-200 parcel index'); fig.colorbar(im,ax=ax,label='Within-target z-score'); fig.tight_layout();show(fig)
+        target=st.selectbox('Molecular target',pet.columns); fig,ax=plt.subplots(figsize=(9,3)); ax.plot(pet.index,z[target],color='#246B78',lw=1); ax.axhline(0,color='gray',lw=.7); ax.set(xlabel='Parcel index',ylabel='Relative PET signal (z)',title=target); fig.tight_layout();show(fig)
+        st.caption('Receptor and transporter maps from Hansen et al. (2022). Each target is standardized individually to show its relative distribution across the brain.')
+        st.caption('These PET maps show relative target availability, not drug-induced activity. Hansen and Singleton parcels have not yet been aligned.')
+        st.subheader(f'Brain distribution of: {target}')
+
+        # Match receptor names to their PET image file
+
+        prefixes = {'MOR': ('MU_',), 'NET': ('NAT_',),
+                    'GABAa': ('GABAa_', 'GABAa-bz_')}
+        wanted = prefixes.get(target, (target + '_',))
+        with ZipFile(find_zip(root, 'hansen_receptors')) as archive:
+            images = sorted(n for n in archive.namelist()
+                            if '/PET_nifti_images/' in n
+                            and Path(n).name.startswith(wanted)
+                            and n.endswith(('.nii', '.nii.gz')))
+            if images:
+
+                # Use Cimbi-36 as the default PET tracer for 5-HT2A
+
+                default = next((i for i, n in enumerate(images)
+                                if '5HT2a_cimbi_' in n), 0)
+                selected = st.selectbox('PET tracer / source map', images, index=default,
+                                        format_func=lambda n: Path(n).name)
+                raw = archive.read(selected)
+            else:
+                raw = None
+
+        if raw is None:
+            st.info('No anatomical PET map available for this target')
+        else:
+            if selected.endswith('.gz'):
+                raw = decompress(raw)
+            pet_img = nib.Nifti1Image.from_bytes(raw)
+            values = pet_img.get_fdata()
+            valid = values[np.isfinite(values) & (values != 0)]
+            if not valid.size:
+                raise ValueError('Selected receptor image has no finite nonzero values')
+            signed = bool(np.any(valid < 0))
+            limit = float(np.percentile(np.abs(valid), 99))
+            fig = plt.figure(figsize=(9, 3.5))
+            plotting.plot_stat_map(
+                pet_img, display_mode='ortho',
+                cmap='RdBu_r' if signed else 'viridis',
+                vmin=-limit if signed else 0, vmax=limit,
+                symmetric_cbar=signed, draw_cross=False,
+                black_bg=False, colorbar=True, figure=fig,
+                title=f'{target} | {Path(selected).name.split("_")[1]}'
+            )
+            show(fig)
+            st.caption(
+                f'PET image: {Path(selected).name}. '
+                f'The display limit is the 99th percentile of absolute nonzero voxel values ({limit:.3g}). '
+                'The original data are unchanged. This individual source image may differ from the combined map above. '
+                'It does not show drug-induced activity. '
+                'Source: Hansen et al. (2022), Table S3.'
+            )
+        download(pet,'hansen_receptor_values.csv',True)
+    elif page=='Empirical fMRI':
+        st.header('Changes in functional connectivity')
+        study=st.radio('Study',['LSD (Schaefer 232)','Psilocybin (Lausanne 462)'],horizontal=True); f=load_fc(root/('sch.mat' if study.startswith('LSD') else 'psilo.mat'))
+        a,b,c,d=st.columns(4); a.metric('Paired participants',len(f['subjects'])); b.metric('Regions',f['n']); c.metric('Mean Δ Fisher z',f'{f["mean"]:.4f}'); d.metric('Paired p (unadjusted)',f'{f["p"]:.4f}')
+        st.caption(
+            '95% confidence interval for mean connectivity change: '
+            f'[{f["ci"][0]:.4f}, {f["ci"][1]:.4f}]. '
+            'Results are preliminary.'
+        )
+        z0=f['placebo'].mean(0); z1=f['drug'].mean(0); delta=f['delta'].mean(0); lim=max(np.max(np.abs(z0)),np.max(np.abs(z1))); dl=np.quantile(np.abs(delta),.99) or 1
+        fig,axs=plt.subplots(1,3,figsize=(10.5,3.5),constrained_layout=True)
+        matrix(axs[0],square(z0,f['n']),'Placebo',lim); im=matrix(axs[1],square(z1,f['n']),'Drug',lim); fig.colorbar(im,ax=axs[:2],shrink=.75,label='Fisher z'); im=matrix(axs[2],square(delta,f['n']),'Drug − placebo',dl); fig.colorbar(im,ax=axs[2],shrink=.75,label='Δ Fisher z'); show(fig)
+        df=pd.DataFrame({'participant':f['subjects'],'placebo_z':f['placebo'].mean(1),'drug_z':f['drug'].mean(1),'delta_z':f['delta'].mean(1)})
+        fig,ax=plt.subplots(figsize=(4.5,3.1));
+        for _,r in df.iterrows(): ax.plot([0,1],[r.placebo_z,r.drug_z],marker='o',color='#246B78',alpha=.5)
+        ax.set_xticks([0,1],['Placebo','Drug']); ax.set_ylabel('Mean functional connectivity (Fisher z)'); fig.tight_layout();show(fig)
+        st.caption('Difference matrix display limits are the 99th percentile of absolute changes. Within-block Pearson correlations; Fisher transform before averaging scan blocks within participant. Diagonals excluded. Different cohorts and atlases cannot establish a head-to-head drug difference.')
+        if f['sc'].shape!=(f['n'],f['n']): st.warning('The structural and functional datasets have different numbers of brain regions. Network modeling requires matching brain regions first.')
+        download(df,'participant_connectivity.csv')
+        st.subheader('Reference functional brain network (fMRI)')
+
+        with ZipFile(find_zip(root, 'hansen_receptors')) as z:
+            fc_ref = np.load(BytesIO(member(
+                z, '/schaefer/fc_weighted.npy'
+            )))
+
+            coords = np.loadtxt(
+                BytesIO(member(
+                    z, '/schaefer/coordinates/Schaefer_100_centres.txt'
+                )),
+                usecols=(1, 2, 3)
+            )
+
+        if fc_ref.shape != (100, 100) or coords.shape != (100, 3):
+            raise ValueError('Reference functional atlas dimensions differ')
+        fc_ref = fc_ref.copy()
+        np.fill_diagonal(fc_ref, 0)
+        fig = plt.figure(figsize=(8, 3.2))
+
+        plotting.plot_connectome(
+            fc_ref,
+            coords,
+            edge_threshold='98%',
+            node_size=5,
+            node_color='#246B78',
+            edge_cmap='RdBu_r',
+            display_mode='ortho',
+            colorbar=True,
+            figure=fig
+        )
+
+        show(fig)
+
+        st.caption(
+            'Reference functional connectivity from Hansen et al. (2022), Schaefer 100. '
+            'Only the strongest connections are shown for clarity. '
+            'This map does not represent drug-induced changes.'
+        )
+    elif page=='Diffusion MRI':
+        st.header('Structural connectivity (diffusion MRI)')
+        st.subheader('Anatomical reference connectome')
+
+        with ZipFile(find_zip(root, 'hansen_receptors')) as z:
+            sc = np.load(BytesIO(member(z, '/schaefer/sc_weighted.npy')))
+            coords = np.loadtxt(BytesIO(member(
+                z, '/schaefer/coordinates/Schaefer_100_centres.txt'
+            )), usecols=(1, 2, 3))
+
+        if (sc.shape != (100, 100) or coords.shape != (100, 3)
+                or not np.isfinite(sc).all() or not np.isfinite(coords).all()
+                or np.any(sc < 0) or not np.allclose(sc, sc.T)):
+            raise ValueError('Unexpected Hansen structural network')
+
+        # Select the strongest 40 unique edges for display only.
+        i, j = np.triu_indices(len(sc), 1)
+        weights = sc[i, j]
+        positive_edges = np.flatnonzero(weights > 0)
+        if not len(positive_edges):
+            raise ValueError('Reference structural network has no positive edges')
+        keep = positive_edges[np.argsort(weights[positive_edges])[-40:]]
+        displayed = np.zeros_like(sc)
+        displayed[i[keep], j[keep]] = weights[keep]
+        displayed[j[keep], i[keep]] = weights[keep]
+        fig = plt.figure(figsize=(8, 3.2))
+        plotting.plot_connectome(
+            displayed, coords, node_size=5, node_color='#246B78',
+            edge_cmap='Blues', edge_vmin=0, edge_vmax=float(weights.max()),
+            display_mode='ortho', colorbar=True, figure=fig
+        )
+        show(fig)
+        st.caption(
+            f'Hansen et al. reference structural connectome (Schaefer 100). '
+            f'{len(keep)} of {len(positive_edges)} nonzero unique connections shown for clarity. '
+            'The lines represent connections between parcel centers, not individual white-matter fibers. '
+            'This is separate from the Singleton LSD model.'
+        )
+
+        st.subheader('Structural matrix used in the LSD model')
+        structural = load_fc(root/'sch.mat')['sc']
+        if (structural.shape != (232, 232) or not np.isfinite(structural).all()
+                or np.any(structural < 0) or not np.allclose(structural, structural.T)):
+            raise ValueError('Unexpected Singleton structural matrix')
+        # Mask absent edges and use a logarithmic color scale for positive weights.
+        display = structural.copy()
+        np.fill_diagonal(display, 0)
+        positive = display[display > 0]
+        if not positive.size:
+            raise ValueError('Structural matrix has no positive edges')
+        lo, hi = np.percentile(positive, [1, 99])
+        if hi <= lo:
+            lo, hi = positive.min(), positive.max()
+        if hi <= lo:
+            hi = lo * 1.01
+        cmap = plt.get_cmap('viridis').copy()
+        cmap.set_bad('#f1f1f1')
+        fig, ax = plt.subplots(figsize=(5.2, 4.1), layout='constrained')
+        im = ax.imshow(np.ma.masked_less_equal(display, 0), cmap=cmap,
+                       norm=LogNorm(vmin=lo, vmax=hi, clip=True),
+                       interpolation='nearest', aspect='equal')
+        ax.set(xlabel='Region index', ylabel='Region index',
+               title='Singleton structural matrix (232 regions)')
+        fig.colorbar(im, ax=ax, label='Structural weight (log scale)')
+        show(fig)
+        st.caption(
+            'Gray denotes absent connections or the excluded diagonal. '
+            'Color limits use the 1st–99th percentiles of positive weights '
+            '(or the positive range if those coincide). '
+            'This scaling is for display only; the model uses the original structural weights.'
+        )
+
+    elif page=='LSD network model':
+        st.header('Testing the receptor-based model')
+        st.markdown('A stationary linear model of regional BOLD-scale fluctuations uses the Schaefer-232 structural network and receptor maps. It is a phenomenological model, not a biological simulation of neurons or an independent pharmacology test.')
+        f=load_fc(root/'sch.mat'); table,pred=run_model(root)
+        summary=table.groupby('model',sort=False).agg(mean_RMSE=('RMSE','mean'),mean_pattern_r=('pattern_r','mean'))
+        st.dataframe(summary.style.format('{:.6f}')); st.caption('Leave-one-participant-out, fit on training participants only. Lower RMSE is better. Pattern r is descriptive; undefined for zero change.')
+        model=st.selectbox('Compare held-out prediction',['Uniform','5-HT2A','5-HT2A + 5-HT1A','Training mean','Zero change']); obs=f['delta'].mean(0); lim=max(np.quantile(np.abs(obs),.99),np.quantile(np.abs(pred[model]),.99),1e-6)
+        fig,axs=plt.subplots(1,2,figsize=(8.5,3.5),constrained_layout=True); matrix(axs[0],square(obs,232),'Observed ΔFC (fMRI)',lim); im=matrix(axs[1],square(pred[model],232),'Predicted ΔFC',lim); fig.colorbar(im,ax=axs,shrink=.8,label='Δ Fisher z');show(fig)
+        fig,ax=plt.subplots(figsize=(4.5,3.1)); ax.scatter(obs,pred[model],s=3,alpha=.18,color='#246B78'); ax.set(xlabel='Observed group Δ Fisher z',ylabel='Mean held-out prediction',title=model); fig.tight_layout();show(fig)
+        st.caption('Equal-weight dual receptor profile is a modeling assumption. No Jain response weights, spatial null test, or independent external cohort validation is implemented. Both matrices use the same color scale. Group-average comparison is not a subject-specific forecast.')
+        download(table,'held_out_network_scores.csv')
+    elif page=='Methods & limitations':
+        st.header('Methods & limitations')
+        st.markdown('''**Data provenance.** Jain et al. (2025), Mendeley Data p54dxd7sf6/1; Allen Human Multiple Cortical Areas SMART-seq; Hansen et al. (2022), doi:10.1038/s41593-022-01186-3; Singleton et al. (2022), doi:10.1038/s41467-022-33578-1, Zenodo 6968138. Cite original PET studies from Hansen Table S3 as well.
+
+**Network model.** The symmetric drift matrix is below. Structural weights are normalized by their largest eigenvalue. Receptor maps are mean-normalized; the dual profile is their equal average. For stable drift and identity noise, stationary covariance has a closed form. Training placebo connectivity selects coupling; training drug-minus-placebo connectivity selects perturbation. Identical grids are used across profiles, with unstable matrices excluded.''')
+        st.latex(r'A=-I+gW+\alpha\,\mathrm{diag}(p),\qquad C=-\tfrac12 A^{-1}')
+        st.markdown('''**Limitations.** BOLD is indirect, receptor availability does not equal activation, RNA does not equal protein or firing, and the structural connectome is group-level. The pilot does not establish pharmacological causality. The current project does not infer unbound brain concentration or use the old unverified Black–Leff parameters. Future work requires fitted assay parameters, anatomical label matching, spatial null models and independent replication. Do not redistribute third-party data without reviewing source-specific permissions.''')
+except (FileNotFoundError,ValueError,KeyError,AssertionError) as e:
+    st.error(f'Cannot complete this analysis: {e}')
+    st.caption('Check the local data folder and original filenames. See README.md for setup.')
