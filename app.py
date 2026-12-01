@@ -55,16 +55,7 @@ def run_weighted_model(root, logc):
 
 def show(fig):
     # Preserve each plot's aspect ratio rather than stretching it across the page.
-    pixels_per_inch, max_width = {
-        'Compact': (70, 650),
-        'Standard': (90, 850),
-        'Large': (110, 1100),
-    }[figure_size]
-    width = min(max_width, round(fig.get_figwidth() * pixels_per_inch))
-    try:
-        with ignaling data, human gene expression, and neuroimaging to investigate how LSD and psilocybin affect brain connectivity.')
-        a,b,c=st.columns(3); a.metric('Compounds','2'); b.metric('Hansen PET targets','19'); c.metric('Imaging studies','2')
-        st.markdown('**Analysis sequence:** LSD & psilocin receptor responses → descriptive transcriptomics → PET availability → structural and functional connectivity →  network-model comparison.')
+    puence:** LSD & psilocin receptor responses → descriptive transcriptomics → PET availability → structural and functional connectivity →  network-model comparison.')
         st.info('The current network model focuses on LSD. Psilocybin functional connectivity is analyzed separately. The drug response explorer combines Jain assay data with Hansen PET maps. The LSD model also tests a three-receptor Jain-weighted profile using Singleton’s own matched atlas.')
     elif page == 'Pharmacology':
         st.header('Experimental receptor responses')
