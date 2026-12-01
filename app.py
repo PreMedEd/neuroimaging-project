@@ -62,24 +62,7 @@ def show(fig):
     }[figure_size]
     width = min(max_width, round(fig.get_figwidth() * pixels_per_inch))
     try:
-        with BytesIO() as buf:
-            fig.savefig(buf, format='png', dpi=180, facecolor=fig.get_facecolor())
-            st.image(buf.getvalue(), width=width)
-    finally:
-        plt.close(fig)
-
-def download(df,name,index=False):
-    st.download_button('Export analysis CSV',df.to_csv(index=index),name,'text/csv',key=name)
-
-def matrix(ax,m,title,lim=None,cmap='RdBu_r'):
-    im=ax.imshow(m,cmap=cmap,aspect='equal',vmin=-lim if lim else None,vmax=lim if lim else None)
-    ax.set(title=title,xlabel='Region index',ylabel='Region index'); return im
-
-try:
-    if page=='Overview':
-        st.subheader('Research question')
-        st.markdown('Can differences in receptor distribution across the brain help explain changes in functional connectivity after LSD or psilocybin?')
-        st.markdown('This project combines receptor signaling data, human gene expression, and neuroimaging to investigate how LSD and psilocybin affect brain connectivity.')
+        with ignaling data, human gene expression, and neuroimaging to investigate how LSD and psilocybin affect brain connectivity.')
         a,b,c=st.columns(3); a.metric('Compounds','2'); b.metric('Hansen PET targets','19'); c.metric('Imaging studies','2')
         st.markdown('**Analysis sequence:** LSD & psilocin receptor responses → descriptive transcriptomics → PET availability → structural and functional connectivity →  network-model comparison.')
         st.info('The current network model focuses on LSD. Psilocybin functional connectivity is analyzed separately. The drug response explorer combines Jain assay data with Hansen PET maps. The LSD model also tests a three-receptor Jain-weighted profile using Singleton’s own matched atlas.')
@@ -186,29 +169,7 @@ try:
             fig,ax = plt.subplots(figsize=(5.4,3.3),layout='constrained')
             ax.barh(weights.target,weights.weight,color='#246B78')
             ax.invert_yaxis(); ax.set(xlim=(0,1),xlabel='Relative weight',title='Assay-derived receptor weights'); show(fig)
-        st.dataframe(weights[['target','assay','response','weight']].round(4),hide_index=True)
-        st.caption('Weights are positive interpolated responses divided by their sum. Negative experimental values are retained in the table but set to zero for weighting. Assays have different signaling readouts; their relative magnitudes are a modeling assumption, not comparable absolute in-vivo efficacy.')
-        st.subheader('Regional receptor-weighted PET index (Schaefer 200)')
-        fig,ax = plt.subplots(figsize=(9,2.8),layout='constrained')
-        ax.bar(score.index,score,color=np.where(score>=0,'#246B78','#AA633C'),width=1)
-        ax.axhline(0,color='gray',lw=.7)
-        ax.set(xlabel='Hansen parcel index',ylabel='Weighted PET z-score'); show(fig)
-        st.caption('Weighted sum of within-target standardized PET values. Positive scores indicate relatively higher weighted availability, not activation. Normalized weights compare spatial patterns, not overall drug effect magnitude.')
-        region = st.selectbox('Inspect parcel',score.index.tolist(),index=0)
-        detail = weights.copy()
-        z = (pet-pet.mean())/pet.std(ddof=0)
-        detail['PET_z'] = [z.loc[region,PET_TARGETS[t]] for t in detail.target]
-        detail['contribution'] = detail.weight * detail.PET_z
-        st.metric(f'Parcel {region} modeled index',f'{score.loc[region]:.3f}')
-        st.dataframe(detail[['target','weight','PET_z','contribution']].round(4),hide_index=True)
-        download(weights,'jain_assay_weights.csv')
-        download(score.to_frame(),'regional_response_index.csv',True)
-        st.info('The Hansen PET analysis uses 200 cortical regions. The LSD network model uses the three matching Singleton receptor maps across 232 regions.')
-    elif page=='Transcriptomics':
-        st.header('Receptor expression across cell types')
-        exp,xy,labels=load_expression(root)
-        genes=st.multiselect('Genes',exp.index.tolist(),default=exp.index.tolist()[:6])
-        if genes:
+       
             raw=exp.loc[genes]; logged=np.log1p(raw)
             z = logged.sub(logged.mean(axis=1),axis=0).div(logged.std(axis=1).replace(0,np.nan),axis=0)
             fig,ax=plt.subplots(figsize=(12,max(3,len(genes)*.42))); im=ax.imshow(z,cmap='RdBu_r',aspect='auto',vmin=-3,vmax=3)
