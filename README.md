@@ -1,8 +1,6 @@
-# Psychedelic pharmacology & brain networks — research prototype v2
 
-A local Streamlit refactor of the Miller Scholars project for LSD and psilocybin. No third-party data are bundled. Keep the original application as an archive.
 
-## Setup (Windows PowerShell)
+## Setup 
 Extract this ZIP. Open a terminal inside `psychedelic_v2`, then run:
 
 ```powershell
@@ -28,4 +26,4 @@ The app is intended to run locally. A hosted server would process data server-si
 - Fit common structural coupling on training placebo FC, then a single perturbation amplitude on training delta FC; score the held-out participant; zero and training-group-mean benchmarks. Equal-weight dual profile is hypothetical. This is not a neural mass or hemodynamic model, not an empirically validated clinical predictor, and not yet a test of drug-specific pharmacological weighting. No spatial nulls or external replication yet. Leave-one-out errors are descriptive, not independent-fold hypothesis tests.
 
 ## Next work
-Audit Jain fitted tables and assay normalization; document missing/flagged values; map anatomical labels and verify region order; implement matched psilocybin model; independently constrain receptor coefficients/exposure, compare drug-specific pharmacology versus PET-only profiles, and run spatial nulls and sensitivity analyses. Preserve source licenses. Remove commercial claims from academic presentation.
+Audit Jain fitted tables and assay normalization; document missing/flagged values; map anatomical labels and verify region order; implement matched psilocybin model; independently constrain receptor coefficients/exposure, compare drug-specific pharmacology versus PET-only profiles, and run spatial nulls and sensitivity analyses. Preserve source licenses. 
